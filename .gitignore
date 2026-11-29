@@ -20,3 +20,6 @@ results/poses/
 # Local working notes
 current_state.md
 information_share.md
+
+# Regenerable: receptor split from RAW_PDB
+data/RECEPTOR/

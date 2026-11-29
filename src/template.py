@@ -7,6 +7,7 @@ import requests
 import gemmi
 import networkx as nx
 
+import atomtypes
 from pose import dihedral
 
 
@@ -172,6 +173,49 @@ def build_template(code):
         if pair in ccd_bonds:
             bond_orders[pair] = ccd_bonds[pair]
 
+    # X-Score atom typing. Uses the full CCD graph, hydrogens included: donor
+    # status is "does this O or N carry an H", which the PDB graph cannot answer.
+    types, radii = atomtypes.type_molecule(lig["name"], ccd_atoms, ccd_bonds)
+    assert len(types) == len(lig["name"])
+
+    # Adjacency over the FULL CCD graph, hydrogens included. The PDB graph has
+    # no hydrogens, so it cannot answer "does this nitrogen carry an H" -- which
+    # is what separates a planar secondary amide from a rotatable tertiary one.
+    ccd_adj = {}
+    for name in ccd_atoms:
+        ccd_adj[name] = set()
+    for pair in ccd_bonds:
+        name_a, name_b = tuple(pair)
+        if name_a in ccd_adj and name_b in ccd_adj:
+            ccd_adj[name_a].add(name_b)
+            ccd_adj[name_b].add(name_a)
+
+    def element_of(name):
+        if name not in ccd_atoms:
+            return None
+        return ccd_atoms[name]["element"]
+
+    def is_frozen_amide(pair):
+        """True for a secondary amide or thioamide C-N bond.
+
+        Frozen when the carbon is double-bonded to O or S and the nitrogen
+        carries at least one hydrogen. Tertiary amides (no H on N) stay
+        rotatable, matching Meeko / Vina ligand prep.
+        """
+        name_a, name_b = tuple(pair)
+        for c_name, n_name in ((name_a, name_b), (name_b, name_a)):
+            if element_of(c_name) != "C" or element_of(n_name) != "N":
+                continue
+            if not any(element_of(nb) == "H" for nb in ccd_adj.get(n_name, ())):
+                continue
+            for nb in ccd_adj.get(c_name, ()):
+                if nb == n_name or element_of(nb) not in ("O", "S"):
+                    continue
+                bond = ccd_bonds.get(frozenset({c_name, nb}))
+                if bond is not None and bond["order"] == "DOUB":
+                    return True
+        return False
+
     G = nx.Graph()
     for name in lig["name"]:
         G.add_node(name)
@@ -187,6 +231,7 @@ def build_template(code):
         bridges.add(frozenset({a, b}))
 
     rotatable = []
+    n_amides_frozen = 0
     for pair in sorted(bridges, key=sorted):
         if pair not in bond_orders:
             continue
@@ -197,6 +242,9 @@ def build_template(code):
         H.remove_edge(a, b)
         parts = list(nx.connected_components(H))
         if len(parts[0]) < 2 or len(parts[1]) < 2:
+            continue
+        if is_frozen_amide(pair):
+            n_amides_frozen += 1
             continue
         rotatable.append(pair)
 
@@ -247,6 +295,8 @@ def build_template(code):
         "names": lig["name"],
         "elements": lig["element"],
         "X0": X0,
+        "types": types,
+        "radii": np.array(radii),
         "name_to_row": name_to_row,
         "bonds": pdb_bonds,
         "bond_orders": bond_orders,
@@ -256,5 +306,6 @@ def build_template(code):
         "tau0": tau0,
         "root_atom": root_atom,
         "n_fragments": len(fragments),
+        "n_amides_frozen": n_amides_frozen,
         "warnings": warnings,
     }
