@@ -123,6 +123,64 @@ def parse_ccd(path):
     return ccd_atoms, ccd_bonds
 
 
+def intra_pair_mask(names, bonds, rotatable):
+    """Which ligand atom pairs contribute to c_intra.
+
+    Vina's score is c = c_inter + c_intra, where the intramolecular sum runs
+    over "pairs of atoms that can move relative to each other, normally
+    excluding 1-4 interactions, i.e. atoms separated by 3 consecutive covalent
+    bonds". So a pair is eligible when both hold:
+
+      - the atoms sit in DIFFERENT rigid fragments. Within one fragment the
+        interatomic distance is fixed for every pose, so the pair contributes
+        the same constant to every score and cannot affect ranking.
+      - their graph distance on the full bond graph is > 3. Closer than that
+        and the geometry is set by bonded terms, not by the scoring function.
+
+    Returned mask is STRICTLY UPPER TRIANGULAR: each pair appears once, at
+    [i, j] with i < j. This differs from the inter case, where every [i, j] is
+    already a distinct ligand/receptor pair. A consumer must not symmetrise it
+    or double-count.
+
+    Computed once per ligand at template build time, because it sits in the
+    search's inner loop.
+    """
+    n = len(names)
+
+    G = nx.Graph()
+    for name in names:
+        G.add_node(name)
+    for pair in bonds:
+        a, b = tuple(pair)
+        G.add_edge(a, b)
+
+    # Rigid fragments: the bond graph with every rotatable bond cut.
+    F = G.copy()
+    for pair in rotatable:
+        a, b = tuple(pair)
+        F.remove_edge(a, b)
+
+    fragment_of = {}
+    for index, component in enumerate(nx.connected_components(F)):
+        for name in component:
+            fragment_of[name] = index
+
+    path_length = dict(nx.all_pairs_shortest_path_length(G))
+
+    mask = np.zeros((n, n), dtype=bool)
+    for i in range(n):
+        for j in range(i + 1, n):
+            name_i = names[i]
+            name_j = names[j]
+            if fragment_of[name_i] == fragment_of[name_j]:
+                continue
+            if path_length[name_i].get(name_j, 99) <= 3:
+                continue
+            mask[i, j] = True
+
+    return mask
+
+
 def build_template(code):
     lig_code = LIG[code]
 
@@ -306,7 +364,9 @@ def build_template(code):
         "torsion_atoms": torsion_atoms,
         "tau0": tau0,
         "root_atom": root_atom,
+        "fragments": fragments,
         "n_fragments": len(fragments),
+        "intra_mask": intra_pair_mask(lig["name"], pdb_bonds, rotatable),
         "n_amides_frozen": n_amides_frozen,
         "warnings": warnings,
     }
