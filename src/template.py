@@ -357,11 +357,11 @@ def read_receptor(code):
 
 
 def collect_resnames():
-    """Every distinct residue name across all 85 receptors."""
+    """Every distinct residue name across all 85 receptors, sorted."""
     resnames = set()
     for code in sorted(LIG):
         resnames.update(read_receptor(code)["resname"])
-    return resnames
+    return sorted(resnames)
 
 
 def build_residue_types(resnames):
@@ -392,8 +392,16 @@ def build_receptor(code, residue_types):
 
     Returns the four fields the scorer needs -- names, elements, X, types,
     radii -- plus resname/chain/resseq for debugging and a misses list of any
-    (resname, atom_name) absent from the table. An atom that misses is dropped
-    from the returned arrays, so they stay the same length as each other.
+    (resname, atom_name) absent from the table.
+
+    An atom that misses is dropped, so every returned array has the same length
+    and "radii" stays a float array. The exploration notebook instead kept such
+    atoms with category and radius set to None, which keeps the rows aligned
+    with the input file but forces "radii" to dtype=object -- and an object
+    array of floats silently kills vectorised arithmetic in the scorer, which
+    is the one place this gets used. Misses are currently zero across all 85,
+    so the two behave identically today; callers should still treat a non-empty
+    "misses" as an error rather than ignore it.
     """
     rec = read_receptor(code)
 
