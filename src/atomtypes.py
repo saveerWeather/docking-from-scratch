@@ -14,7 +14,7 @@ RADII = {
 
 METAL_RADIUS = 1.2
 
-METALS = {"MG", "ZN", "MN", "CA", "FE", "NI", "CO", "CU", "CD", "HG", "K", "NA"}
+METALS = {"MG", "ZN", "MN", "CA", "FE", "NI", "CO", "CU", "CD", "HG", "K", "NA","V"}
 HALOGENS = {"F", "CL", "BR", "I"}
 HETEROATOMS = {"N", "O", "S", "P"}
 

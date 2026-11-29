@@ -14,6 +14,7 @@ from pose import dihedral
 HERE = Path(__file__).parent
 DATA = HERE.parent / "data"
 PREP = DATA / "PREP"
+RECEPTOR = DATA / "RECEPTOR"
 CCD = DATA / "CCD"
 CCD.mkdir(exist_ok=True)
 
@@ -308,4 +309,118 @@ def build_template(code):
         "n_fragments": len(fragments),
         "n_amides_frozen": n_amides_frozen,
         "warnings": warnings,
+    }
+
+# --- receptor -----------------------------------------------------------------
+#
+# Same shape as the ligand side, different source of connectivity. The ligand
+# gets its bonds from CONECT records; the receptor gets them per residue from
+# that residue's CCD entry, looked up by residue name. Typing is the same
+# function in both cases.
+#
+# Receptors are built on demand and never cached to disk. The one thing worth
+# building once is the residue_types table: there are only ~25 distinct residue
+# names across all 85 complexes, so the CCD fetches are cheap and heavily reused.
+
+
+def read_receptor(code):
+    """Parse data/RECEPTOR/{code}_receptor.pdb. Hydrogens are skipped."""
+    resname = []
+    chain = []
+    resseq = []
+    name = []
+    element = []
+    xyz = []
+
+    for line in (RECEPTOR / f"{code}_receptor.pdb").read_text().splitlines():
+        if not line.startswith(("ATOM", "HETATM")):
+            continue
+        el = line[76:78].strip().upper()
+        if el == "H":
+            continue
+        resname.append(line[17:20].strip())
+        chain.append(line[21])
+        # insertion code included: 52 and 52A are different residues
+        resseq.append(line[22:27].strip())
+        name.append(line[12:16].strip())
+        element.append(el)
+        xyz.append([float(line[30:38]), float(line[38:46]), float(line[46:54])])
+
+    return {
+        "resname": resname,
+        "chain": chain,
+        "resseq": resseq,
+        "name": name,
+        "element": element,
+        "X": np.array(xyz),
+    }
+
+
+def collect_resnames():
+    """Every distinct residue name across all 85 receptors."""
+    resnames = set()
+    for code in sorted(LIG):
+        resnames.update(read_receptor(code)["resname"])
+    return resnames
+
+
+def build_residue_types(resnames):
+    """(resname, atom_name) -> (category, radius), from each residue's CCD.
+
+    Built once and reused across every complex. Modified residues (CME, CSO,
+    CSD) and single-atom groups (ZN, MG) need no special case: they have their
+    own CCD entries, and a metal simply has no neighbours.
+    """
+    residue_types = {}
+
+    for resn in sorted(resnames):
+        ccd_atoms, ccd_bonds = parse_ccd(fetch_ccd(resn))
+        neighbours = atomtypes.build_neighbours(ccd_atoms, ccd_bonds)
+
+        for atom_name in ccd_atoms:
+            if ccd_atoms[atom_name]["element"] == "H":
+                continue
+            category = atomtypes.classify(atom_name, ccd_atoms, ccd_bonds, neighbours)
+            radius = atomtypes.radius(ccd_atoms[atom_name]["element"])
+            residue_types[(resn, atom_name)] = (category, radius)
+
+    return residue_types
+
+
+def build_receptor(code, residue_types):
+    """Apply the residue_types table to one receptor.
+
+    Returns the four fields the scorer needs -- names, elements, X, types,
+    radii -- plus resname/chain/resseq for debugging and a misses list of any
+    (resname, atom_name) absent from the table. An atom that misses is dropped
+    from the returned arrays, so they stay the same length as each other.
+    """
+    rec = read_receptor(code)
+
+    keep = []
+    types = []
+    radii = []
+    misses = []
+
+    for i in range(len(rec["name"])):
+        key = (rec["resname"][i], rec["name"][i])
+        if key not in residue_types:
+            misses.append(key)
+            continue
+        category, radius = residue_types[key]
+        keep.append(i)
+        types.append(category)
+        radii.append(radius)
+
+    return {
+        "code": code,
+        "names": [rec["name"][i] for i in keep],
+        "elements": [rec["element"][i] for i in keep],
+        "X": rec["X"][keep],
+        "types": types,
+        "radii": np.array(radii),
+        "resname": [rec["resname"][i] for i in keep],
+        "chain": [rec["chain"][i] for i in keep],
+        "resseq": [rec["resseq"][i] for i in keep],
+        "misses": misses,
     }
