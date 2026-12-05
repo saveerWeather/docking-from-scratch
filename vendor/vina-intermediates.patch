@@ -1,0 +1,178 @@
+diff --git a/build/makefile_common b/build/makefile_common
+index 7128f53..72f9d30 100644
+--- a/build/makefile_common
++++ b/build/makefile_common
+@@ -29,10 +29,16 @@ endif
+ threadmt:=$(shell if [ -f ./linktest ]; then echo "-mt"; rm ./linktest; fi;)
+ $(shell rm ./linktest.cpp)
+ 
++# Boost.System became header-only in Boost 1.69 and recent Homebrew bottles no
++# longer ship libboost_system at all.  Link it only if the file is actually
++# there, instead of failing the link on a library that no longer needs linking.
++BOOST_SYSTEM_STATIC := $(shell if [ -f ${BASE}/lib/libboost_system${BOOST_LIB_VERSION}.a ]; then echo "${BASE}/lib/libboost_system${BOOST_LIB_VERSION}.a"; fi)
++BOOST_SYSTEM_DYNAMIC := $(shell if [ -f ${BASE}/lib/libboost_system${BOOST_LIB_VERSION}.dylib ] || [ -f ${BASE}/lib/libboost_system${BOOST_LIB_VERSION}.so ]; then echo "-l boost_system${BOOST_LIB_VERSION}"; fi)
++
+ ifeq ($(BOOST_STATIC), y)
+-LIBS = ${BASE}/lib/libboost_system${BOOST_LIB_VERSION}.a ${BASE}/lib/libboost_thread${threadmt}${BOOST_LIB_VERSION}.a ${BASE}/lib/libboost_serialization${BOOST_LIB_VERSION}.a ${BASE}/lib/libboost_filesystem${BOOST_LIB_VERSION}.a ${BASE}/lib/libboost_program_options${BOOST_LIB_VERSION}.a
++LIBS = $(BOOST_SYSTEM_STATIC) ${BASE}/lib/libboost_thread${threadmt}${BOOST_LIB_VERSION}.a ${BASE}/lib/libboost_serialization${BOOST_LIB_VERSION}.a ${BASE}/lib/libboost_filesystem${BOOST_LIB_VERSION}.a ${BASE}/lib/libboost_program_options${BOOST_LIB_VERSION}.a
+ else
+-LIBS = -l boost_system${BOOST_LIB_VERSION} -l boost_thread${threadmt}${BOOST_LIB_VERSION} -l boost_serialization${BOOST_LIB_VERSION} -l boost_filesystem${BOOST_LIB_VERSION} -l boost_program_options${BOOST_LIB_VERSION}#-l pthread
++LIBS = $(BOOST_SYSTEM_DYNAMIC) -l boost_thread${threadmt}${BOOST_LIB_VERSION} -l boost_serialization${BOOST_LIB_VERSION} -l boost_filesystem${BOOST_LIB_VERSION} -l boost_program_options${BOOST_LIB_VERSION}#-l pthread
+ endif
+ 
+ .SUFFIXES: .cpp .o
+diff --git a/src/lib/dump_intermediates.h b/src/lib/dump_intermediates.h
+new file mode 100644
+index 0000000..2b2b933
+--- /dev/null
++++ b/src/lib/dump_intermediates.h
+@@ -0,0 +1,109 @@
++/*
++
++   Dump every candidate conformation the Monte Carlo search evaluates, before
++   any clustering or ranking.  Not part of upstream AutoDock Vina.
++
++   Enabled only when the environment variable VINA_DUMP_INTERMEDIATES is set to
++   a path.  When it is unset the hook costs one load of a cached flag per
++   candidate and writes nothing, so the same binary still behaves as the
++   unpatched one.
++
++   The output is one text file per vina process:
++
++     ATOMMAP <coord_index> <atom_name>      (one line per ligand atom)
++     NATOMS <n_movable>
++     POSE <step> <energy> <x0> <y0> <z0> <x1> <y1> <z1> ...
++
++   The POSE coordinates are coords[0 .. num_movable_atoms), in Vina's internal
++   atom order, which is the parse order of the PDBQT tree and NOT the order of
++   the lines in the input file.  The ATOMMAP lines give the mapping back to
++   input atom names: they are read out of the ligand contexts, the same
++   structures model::write_context uses to write an output mode, so a consumer
++   can place every coordinate by name with no guessing.
++
++   Energies are Vina's internal values at the hunt_cap weighting used during
++   search, NOT the final reported affinity.
++
++   parallel_mc runs several monte_carlo instances in threads inside one
++   process, so the writes are serialised under a mutex and the step index is
++   not globally monotonic.
++
++*/
++
++#ifndef VINA_DUMP_INTERMEDIATES_H
++#define VINA_DUMP_INTERMEDIATES_H
++
++#include <cstdlib>
++#include <fstream>
++#include <mutex>
++#include <ostream>
++#include <string>
++
++#include "model.h"
++
++struct dump_intermediates_state {
++	bool enabled;
++	bool header_written;
++	std::ofstream out;
++	std::mutex lock;
++
++	dump_intermediates_state() : enabled(false), header_written(false) {
++		const char* path = std::getenv("VINA_DUMP_INTERMEDIATES");
++		if (path == NULL)
++			return;
++		if (std::string(path).empty())
++			return;
++		this->out.open(path, std::ios::out | std::ios::trunc);
++		if (this->out.is_open())
++			this->enabled = true;
++	}
++};
++
++inline dump_intermediates_state& dump_intermediates_singleton() {
++	static dump_intermediates_state state;
++	return state;
++}
++
++inline void dump_intermediates_write_header(dump_intermediates_state& state, const model& m) {
++	const vector_mutable<ligand>& ligands = m.get_ligands();
++	for (std::size_t li = 0; li < ligands.size(); ++li) {
++		const context& c = ligands[li].cont;
++		for (std::size_t i = 0; i < c.size(); ++i) {
++			if (!c[i].second)
++				continue;
++			const std::string& line = c[i].first;
++			// Columns 13-16 of a PDBQT ATOM/HETATM record hold the atom name.
++			std::string name = "";
++			if (line.size() >= 16) {
++				name = line.substr(12, 4);
++				std::size_t b = name.find_first_not_of(' ');
++				std::size_t e = name.find_last_not_of(' ');
++				name = (b == std::string::npos) ? "" : name.substr(b, e - b + 1);
++			}
++			state.out << "ATOMMAP " << c[i].second.get() << " " << name << "\n";
++		}
++	}
++	state.out << "NATOMS " << m.num_movable_atoms() << "\n";
++}
++
++inline void dump_intermediate_pose(const model& m, unsigned step, double energy) {
++	dump_intermediates_state& state = dump_intermediates_singleton();
++	if (!state.enabled)
++		return;
++
++	std::lock_guard<std::mutex> guard(state.lock);
++
++	if (!state.header_written) {
++		dump_intermediates_write_header(state, m);
++		state.header_written = true;
++	}
++
++	state.out << "POSE " << step << " " << energy;
++	for (std::size_t i = 0; i < m.num_movable_atoms(); ++i) {
++		const vec& q = m.movable_coords(i);
++		state.out << " " << q[0] << " " << q[1] << " " << q[2];
++	}
++	state.out << "\n";
++}
++
++#endif
+diff --git a/src/lib/model.h b/src/lib/model.h
+index 46145a4..d24a4d0 100755
+--- a/src/lib/model.h
++++ b/src/lib/model.h
+@@ -103,6 +103,10 @@ public:
+ 	vecv get_ligand_coords() const;
+ 	std::vector<double> get_ligand_coords();
+ 	vecv get_heavy_atom_movable_coords() const;
++	// Added for the intermediate dump: the ligand contexts carry the mapping
++	// from each input PDBQT atom line back to its index in coords, which is the
++	// only reliable way to label dumped coordinates by atom name.
++	const vector_mutable<ligand>& get_ligands() const { return ligands; }
+ 	conf_size get_size() const;
+ 	conf get_initial_conf() const; // torsions = 0, orientations = identity, ligand positions = current
+ 
+diff --git a/src/lib/monte_carlo.cpp b/src/lib/monte_carlo.cpp
+index 6b2b0fa..bf1f7e3 100755
+--- a/src/lib/monte_carlo.cpp
++++ b/src/lib/monte_carlo.cpp
+@@ -24,6 +24,7 @@
+ #include "coords.h"
+ #include "mutate.h"
+ #include "quasi_newton.h"
++#include "dump_intermediates.h"
+ 
+ output_type monte_carlo::operator()(model& m, const precalculate_byatom& p, const igrid& ig, const vec& corner1, const vec& corner2, incrementable* increment_me, rng& generator) const {
+ 	output_container tmp;
+@@ -57,6 +58,12 @@ void monte_carlo::operator()(model& m, output_container& out, const precalculate
+ 		output_type candidate = tmp;
+ 		mutate_conf(candidate.c, m, mutation_amplitude, generator);
+ 		quasi_newton_par(m, p, ig, candidate, g, hunt_cap, evalcount);
++		// Every candidate the search evaluates, dumped here before the
++		// Metropolis test, before add_to_output_container's clustering and
++		// before any ranking.  quasi_newton leaves m set to candidate.c, so
++		// m's coords are this candidate's.  No-op unless
++		// VINA_DUMP_INTERMEDIATES names a file.
++		dump_intermediate_pose(m, step, candidate.e);
+ 		if(step == 0 || metropolis_accept(tmp.e, candidate.e, temperature, generator)) {
+ 			tmp = candidate;
+ 

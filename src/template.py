@@ -424,23 +424,61 @@ def collect_resnames():
     return sorted(resnames)
 
 
+# Residues whose CCD entry is not the form the residue takes in a protein at
+# pH 7.4. The CCD gives the free amino acid, so histidine arrives doubly
+# protonated -- the cation -- with an H on both ring nitrogens. The neutral
+# form carries one, and which one depends on the local environment, which
+# this code has no way to determine. Calling both donor_acceptor says "either
+# nitrogen may donate or accept", which is the honest reading of an unknown
+# tautomer and what most H-free scoring implementations do.
+TAUTOMER_UNCERTAIN = {("HIS", "ND1"): "donor_acceptor",
+                      ("HIS", "NE2"): "donor_acceptor"}
+
+BACKBONE_N = "N"
+
+
 def build_residue_types(resnames):
     """(resname, atom_name) -> (category, radius), from each residue's CCD.
 
     Built once and reused across every complex. Modified residues (CME, CSO,
     CSD) and single-atom groups (ZN, MG) need no special case: they have their
     own CCD entries, and a metal simply has no neighbours.
+
+    Two corrections are applied, because the CCD describes the FREE amino
+    acid and these atoms are not free in a polypeptide:
+
+    * The backbone nitrogen is acylated by the peptide bond, so it carries one
+      fewer hydrogen than the CCD shows. For most residues that is 2 -> 1 and
+      the category is unchanged, still a donor. For proline it is 1 -> 0: a
+      ring nitrogen with three heavy neighbours and no hydrogen at all, which
+      cannot donate. Reading the CCD literally made every proline in every
+      receptor a hydrogen-bond donor.
+
+    * Carboxylates are deprotonated; see `atomtypes.is_oxyanion_oxygen`.
+
+    Both are corrections to the INPUT of X-Score's rules, not to the rules.
     """
     residue_types = {}
 
     for resn in sorted(resnames):
         ccd_atoms, ccd_bonds = parse_ccd(fetch_ccd(resn))
         neighbours = atomtypes.build_neighbours(ccd_atoms, ccd_bonds)
+        is_amino_acid = BACKBONE_N in ccd_atoms and "CA" in ccd_atoms
 
         for atom_name in ccd_atoms:
             if ccd_atoms[atom_name]["element"] == "H":
                 continue
-            category = atomtypes.classify(atom_name, ccd_atoms, ccd_bonds, neighbours)
+
+            override = None
+            if is_amino_acid and atom_name == BACKBONE_N:
+                n_h = sum(1 for x in neighbours[atom_name]
+                          if ccd_atoms[x]["element"] == "H")
+                override = max(0, n_h - 1)
+
+            category = atomtypes.classify(atom_name, ccd_atoms, ccd_bonds,
+                                          neighbours,
+                                          n_hydrogens_override=override)
+            category = TAUTOMER_UNCERTAIN.get((resn, atom_name), category)
             radius = atomtypes.radius(ccd_atoms[atom_name]["element"])
             residue_types[(resn, atom_name)] = (category, radius)
 
@@ -480,7 +518,7 @@ def build_receptor(code, residue_types):
         types.append(category)
         radii.append(radius)
 
-    return {
+    out = {
         "code": code,
         "names": [rec["name"][i] for i in keep],
         "elements": [rec["element"][i] for i in keep],
@@ -492,3 +530,39 @@ def build_receptor(code, residue_types):
         "resseq": [rec["resseq"][i] for i in keep],
         "misses": misses,
     }
+    _demote_metal_ligated_nitrogens(out)
+    return out
+
+
+METAL_COORDINATION_CUTOFF = 2.5
+RING_NITROGENS = {("HIS", "ND1"), ("HIS", "NE2")}
+
+
+def _demote_metal_ligated_nitrogens(rec):
+    """A histidine nitrogen bonded to a metal cannot donate a hydrogen bond.
+
+    `build_residue_types` calls both histidine ring nitrogens donor_acceptor,
+    because the CCD gives the doubly protonated cation and the neutral
+    tautomer is unknowable from the residue alone. One case IS knowable: a
+    ring nitrogen coordinating a metal has spent its lone pair on the metal
+    and carries no proton, so it accepts and never donates. Ignoring this made
+    every zinc-site histidine a donor, which is where the hydrogen-bond term
+    disagreed most with real Vina -- the catalytic histidines of a
+    metalloprotease all sit inside the pocket, so the error landed precisely
+    on the atoms that matter.
+
+    Needs coordinates, which is why it lives here and not in the per-residue
+    table. Mutates `types` in place.
+    """
+    metals = np.array([rec["X"][i] for i in range(len(rec["X"]))
+                       if rec["elements"][i] in atomtypes.METALS])
+    if len(metals) == 0:
+        return
+    for i in range(len(rec["X"])):
+        if (rec["resname"][i], rec["names"][i]) not in RING_NITROGENS:
+            continue
+        if rec["types"][i] != "donor_acceptor":
+            continue
+        gap = np.linalg.norm(metals - rec["X"][i], axis=1).min()
+        if gap < METAL_COORDINATION_CUTOFF:
+            rec["types"][i] = "acceptor"

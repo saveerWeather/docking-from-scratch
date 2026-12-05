@@ -1,0 +1,46 @@
+CRYST1   57.753   64.142   70.138  90.00  95.84  90.00 P 1 21 1      1
+HETATM    1  C1  NDR A1001      -1.444   1.714  24.163  1.00 17.36           C  
+HETATM    2  C2  NDR A1001      -2.105   2.994  23.657  1.00 18.94           C  
+HETATM    3  C3  NDR A1001      -1.616   1.381  25.550  1.00 15.79           C  
+HETATM    4  C4  NDR A1001      -0.225   1.511  23.280  1.00 19.33           C  
+HETATM    5  C5  NDR A1001      -1.886   2.915  22.119  1.00 19.17           C  
+HETATM    6  C6  NDR A1001      -3.493   3.075  24.194  1.00 17.92           C  
+HETATM    7  C7  NDR A1001      -1.414   4.238  24.232  1.00 19.34           C  
+HETATM    8  C8  NDR A1001      -2.808   1.627  26.254  1.00 16.00           C  
+HETATM    9  C9  NDR A1001      -0.962   0.070  25.988  1.00 18.71           C  
+HETATM   10  C10 NDR A1001      -0.450   2.347  22.017  1.00 18.55           C  
+HETATM   11  C11 NDR A1001      -2.868   2.019  21.483  1.00 18.33           C  
+HETATM   12  O12 NDR A1001      -1.989   4.155  21.420  1.00 20.37           O  
+HETATM   13  C13 NDR A1001      -3.650   2.819  25.755  1.00 17.20           C  
+HETATM   14  C14 NDR A1001      -2.958   1.333  27.677  1.00 15.32           C  
+HETATM   15  C15 NDR A1001      -0.856  -0.121  27.459  1.00 17.70           C  
+HETATM   16  C16 NDR A1001      -3.762   1.263  20.970  1.00 21.59           C  
+HETATM   17  C17 NDR A1001      -2.191   0.216  28.106  1.00 17.62           C  
+HETATM   18  C18 NDR A1001      -4.385   1.292  28.263  1.00 17.83           C  
+HETATM   19  C19 NDR A1001      -2.586  -0.678  29.160  1.00 19.25           C  
+HETATM   20  C20 NDR A1001      -4.490   0.988  29.742  1.00 17.35           C  
+HETATM   21  C21 NDR A1001      -3.731  -0.334  29.959  1.00 19.82           C  
+HETATM   22  O22 NDR A1001      -4.122  -1.147  30.768  1.00 24.96           O  
+CONECT    1    4    2    3
+CONECT    2    1    5    7    6
+CONECT    3    1    9    8
+CONECT    4    1   10
+CONECT    5    2   10   11   12
+CONECT    6    2   13
+CONECT    7    2
+CONECT    8    3   13   14
+CONECT    9    3   15
+CONECT   10    5    4
+CONECT   11    5   16
+CONECT   12    5
+CONECT   13    8    6
+CONECT   14    8   18   17
+CONECT   15    9   17
+CONECT   16   11
+CONECT   17   14   15   19
+CONECT   18   14   20
+CONECT   19   17   21
+CONECT   20   18   21
+CONECT   21   19   20   22
+CONECT   22   21
+END

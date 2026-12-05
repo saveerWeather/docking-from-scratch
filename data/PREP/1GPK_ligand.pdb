@@ -1,0 +1,38 @@
+CRYST1  111.421  111.421  137.145  90.00  90.00 120.00 P 31 2 1      1
+HETATM    1  C1  HUP A1540       0.726  68.848  60.595  1.00 38.43           C  
+HETATM    2  N1  HUP A1540       2.007  68.291  60.614  1.00 37.82           N  
+HETATM    3  O1  HUP A1540       0.265  69.331  59.526  1.00 39.13           O  
+HETATM    4  C2  HUP A1540       0.003  68.825  61.859  1.00 37.60           C  
+HETATM    5  N2  HUP A1540       1.508  66.456  65.146  1.00 37.15           N  
+HETATM    6  C3  HUP A1540       0.576  68.272  62.986  1.00 36.35           C  
+HETATM    7  C4  HUP A1540       1.908  67.694  62.988  1.00 37.48           C  
+HETATM    8  C5  HUP A1540       2.624  67.723  61.749  1.00 37.87           C  
+HETATM    9  C6  HUP A1540       4.017  67.169  61.560  1.00 36.59           C  
+HETATM   10  C7  HUP A1540       4.657  66.598  62.902  1.00 38.43           C  
+HETATM   11  C8  HUP A1540       5.376  67.694  63.716  1.00 39.23           C  
+HETATM   12  C9  HUP A1540       4.352  63.553  63.742  1.00 37.72           C  
+HETATM   13  C10 HUP A1540       3.463  64.691  64.143  1.00 37.25           C  
+HETATM   14  C11 HUP A1540       3.563  65.967  63.794  1.00 37.72           C  
+HETATM   15  C12 HUP A1540       2.569  67.047  64.283  1.00 38.42           C  
+HETATM   16  C13 HUP A1540       3.321  68.130  65.111  1.00 38.96           C  
+HETATM   17  C14 HUP A1540       4.765  68.387  64.718  1.00 39.25           C  
+HETATM   18  C15 HUP A1540       5.453  69.459  65.536  1.00 41.75           C  
+CONECT    1    2    3    4
+CONECT    2    1    8
+CONECT    3    1
+CONECT    4    1    6
+CONECT    5   15
+CONECT    6    4    7
+CONECT    7    6    8   15
+CONECT    8    2    7    9
+CONECT    9    8   10
+CONECT   10    9   11   14
+CONECT   11   10   17
+CONECT   12   13
+CONECT   13   12   14
+CONECT   14   10   13   15
+CONECT   15    7   14    5   16
+CONECT   16   15   17
+CONECT   17   11   16   18
+CONECT   18   17
+END

@@ -1,0 +1,46 @@
+CRYST1   88.106  145.770  152.912  90.00  90.00  90.00 C 2 2 21      1
+HETATM    1  C1  BIT A 800      20.242  40.099  38.344  1.00 13.22           C  
+HETATM    2  N1  BIT A 800      20.730  39.378  37.149  1.00 12.98           N  
+HETATM    3  O1  BIT A 800      23.389  40.171  38.692  1.00 15.73           O  
+HETATM    4  C2  BIT A 800      21.057  39.553  39.514  1.00  9.45           C  
+HETATM    5  N2  BIT A 800      22.676  37.973  36.596  1.00 12.27           N  
+HETATM    6  O2  BIT A 800      22.999  37.795  40.681  1.00 17.89           O  
+HETATM    7  C3  BIT A 800      22.350  39.085  38.807  1.00 11.94           C  
+HETATM    8  C4  BIT A 800      23.068  37.945  39.447  1.00 14.38           C  
+HETATM    9  C5  BIT A 800      23.904  37.214  38.562  1.00 14.31           C  
+HETATM   10  C6  BIT A 800      25.003  36.487  39.047  1.00 16.68           C  
+HETATM   11  C7  BIT A 800      25.861  35.859  38.164  1.00 15.10           C  
+HETATM   12  C8  BIT A 800      25.673  35.950  36.744  1.00 17.57           C  
+HETATM   13  C9  BIT A 800      24.596  36.691  36.236  1.00 14.84           C  
+HETATM   14  C10 BIT A 800      23.731  37.301  37.147  1.00 15.63           C  
+HETATM   15  C11 BIT A 800      21.805  38.658  37.435  1.00 12.03           C  
+HETATM   16  C12 BIT A 800      20.127  39.639  35.889  1.00 11.10           C  
+HETATM   17  C13 BIT A 800      20.172  38.584  34.950  1.00 15.30           C  
+HETATM   18  C14 BIT A 800      19.563  38.709  33.686  1.00 16.70           C  
+HETATM   19  C15 BIT A 800      18.864  39.873  33.412  1.00 17.08           C  
+HETATM   20  C16 BIT A 800      18.780  40.922  34.352  1.00 18.03           C  
+HETATM   21  C17 BIT A 800      19.438  40.811  35.587  1.00 16.15           C  
+HETATM   22  C18 BIT A 800      27.060  35.077  38.634  1.00 20.35           C  
+CONECT    1    2    4
+CONECT    2    1   16   15
+CONECT    3    7
+CONECT    4    1    7
+CONECT    5   14   15
+CONECT    6    8
+CONECT    7    3    4   15    8
+CONECT    8    6    7    9
+CONECT    9    8   10   14
+CONECT   10    9   11
+CONECT   11   10   12   22
+CONECT   12   11   13
+CONECT   13   12   14
+CONECT   14    9    5   13
+CONECT   15    7    2    5
+CONECT   16    2   17   21
+CONECT   17   16   18
+CONECT   18   17   19
+CONECT   19   18   20
+CONECT   20   19   21
+CONECT   21   16   20
+CONECT   22   11
+END

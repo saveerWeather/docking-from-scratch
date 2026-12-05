@@ -1,0 +1,18 @@
+digraph tree {
+  graph [ranksep=0.34, nodesep=0.30, bgcolor="white"];
+  node  [shape=box, style="rounded,filled", fillcolor="white", color="#1a1a1a", penwidth=1.1, fontname="Helvetica", fontsize=11, margin="0.12,0.07", height=0.30];
+  edge  [color="#1a1a1a", penwidth=1.0, arrowsize=0.6, fontname="Helvetica", fontsize=9, fontcolor="#1a1a1a"];
+  n [label=<hbond &lt; 0>];
+  nL [label=<repulsion &lt; -8.5>];
+  nLL [label="decoy\n2%", fillcolor="#e6550d", color="#e6550d", fontcolor="white", style="rounded,filled"];
+  nLR [label="crystal\n47%", fillcolor="#1f5fa0", color="#1f5fa0", fontcolor="white", style="rounded,filled"];
+  nL -> nLL [label="yes"];
+  nL -> nLR [label="no"];
+  nR [label=<repulsion &lt; +8.1>];
+  nRL [label="decoy\n48%", fillcolor="#e6550d", color="#e6550d", fontcolor="white", style="rounded,filled"];
+  nRR [label="crystal\n2%", fillcolor="#1f5fa0", color="#1f5fa0", fontcolor="white", style="rounded,filled"];
+  nR -> nRL [label="yes"];
+  nR -> nRR [label="no"];
+  n -> nL [label="yes"];
+  n -> nR [label="no"];
+}

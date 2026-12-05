@@ -1,0 +1,440 @@
+% Two-column format: 10pt Times, two columns, numbered sections.
+% Compile: pdflatex main.tex  (twice, so \ref and the bibliography settle)
+
+\documentclass[10pt,twocolumn,letterpaper]{article}
+
+\usepackage[margin=1in]{geometry}
+\setlength{\columnsep}{0.3in}
+
+\usepackage{mathptmx}        % Times for text and math
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage[labelfont=bf,font=small]{caption}
+\usepackage{titlesec}
+\usepackage{url}
+
+% "1. Introduction" rather than LaTeX's default "1 Introduction".
+\titlelabel{\thetitle.\quad}
+\titleformat*{\section}{\large\bfseries}
+\titleformat*{\subsection}{\normalsize\bfseries}
+\titleformat*{\subsubsection}{\normalsize\itshape}
+
+% Default heading spacing is set for a one-column 10pt article and leaves
+% conspicuous gaps in narrow columns. These are tightened uniformly so the
+% space above a heading reads as a separator rather than a break.
+\titlespacing*{\section}      {0pt}{1.8ex plus 0.4ex minus 0.2ex}{1.0ex plus 0.2ex}
+\titlespacing*{\subsection}   {0pt}{1.6ex plus 0.4ex minus 0.2ex}{0.7ex plus 0.2ex}
+\titlespacing*{\subsubsection}{0pt}{1.4ex plus 0.4ex minus 0.2ex}{0.5ex plus 0.2ex}
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\floatsep}{8pt plus 2pt minus 2pt}
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
+
+% figs/ holds the committed figures; the second path lets a fresh run of
+% generate_paper_results.py feed its output straight in without copying.
+\graphicspath{{figs/}{../results/figs_paper_v2/}}
+\pagestyle{plain}
+
+\begin{document}
+
+\twocolumn[{%
+  \centering
+  {\Large\bfseries Toward Interpretability for Empirical Scoring Functions:
+   Reimplementation and Analysis of AutoDock Vina's Molecular Docking Score\par}
+  \vspace{1.2em}
+  {\large Saveer Jain\par}
+  \vspace{0.3em}
+  {\small\texttt{saveerja@stanford.edu}\par}
+  \vspace{2em}
+}]
+
+\section{Introduction}
+
+Empirical molecular docking scoring functions, including the industry standard
+scorers used in AutoDock Vina~\cite{vina} and Glide~\cite{glide}, take a
+similar form. Assuming that binding free energy can be modeled as a sum of
+pairwise interactions that depend only on atomic separation, they evaluate a
+set of physics-inspired metrics for each pair and sum them over the structure.
+The weight of each interaction term in the sum is fitted empirically, using
+real crystal structures to train an approximation for binding.
+
+However, while this score attempts to proxy free energy, the chosen terms in
+the sum do not obviously provide a suitable basis. How can we understand these
+derived weights, which somehow combine constructed metrics to create meaningful
+rankings of binding poses?
+
+This work hopes to provide a clearer intuition for the physical reasoning these
+functions use to rank poses. To achieve this, Vina's scoring function is
+reimplemented from its published form, allowing for analysis in two phases.
+First, I examine the role of each of Vina's five interaction terms in the
+context of the underlying physics they are built to represent, evaluating how
+they contribute to both correct and incorrect rankings. Second, I analyze the
+five terms together, hoping to reveal how they divide the work of ranking a
+pose.
+
+\section{Background}
+
+An important task for drug discovery is to determine the position that a
+molecule would bind with a target protein. This process of molecular
+``docking'' consists of two main parts~\cite{meng}: (i) a method for sampling
+possible ligand conformations in the protein's active site, and (ii) a scoring
+function to rank which conformations would be more energetically favorable and
+thus more likely to be realized.
+
+There are three main families of standard scoring functions. The first is
+force-field based functions, the most direct representation of physics, which
+sum interaction energies computed from an established molecular force field.
+The second is knowledge-based functions, which use data from solved structures
+to evaluate how likely a pose's atom pairs are to be seen. Lastly, the third
+family, and subject of this work, is empirical scoring functions, which sum
+relevant quantities that rely on fitted coefficients to proxy energy rather
+than determine it directly.
+
+Empirical fits are enticing because they substitute the need for a complex
+analytical solution with an easier problem: obtaining an abundance of data.
+AutoDock Vina is one such function, and a popular open-source option.
+
+Vina computes five interaction terms as functions of the surface distance $d$
+between a pair of atoms (Table~\ref{tab:terms}). These five terms are
+reimplemented from scratch in this work and are the subject of my analysis.
+
+\begin{table}[!htbp]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lllr@{}}
+\toprule
+term & represents & form & weight \\
+\midrule
+\texttt{gauss1}      & near contact       & $\exp\!\big(\!-\!(d/0.5)^2\big)$   & $-0.0356$ \\
+\texttt{gauss2}      & a few \AA{} apart  & $\exp\!\big(\!-\!((d-3)/2)^2\big)$ & $-0.0052$ \\
+\texttt{repulsion}   & steric overlap     & $d^2$ if $d<0$, else $0$           & $+0.8402$ \\
+\texttt{hydrophobic} & nonpolar C contact & $1\to0$ over $d=0.5$ to $1.5$      & $-0.0351$ \\
+\texttt{hbond}       & donor--acceptor    & $1\to0$ over $d=-0.7$ to $0$       & $-0.5874$ \\
+\bottomrule
+\end{tabular}
+\caption{Vina's five interaction terms, with weights as published~\cite{vina}.
+The surface distance $d = r - R_i - R_j$ is the distance between two atomic
+centers subtracted by both van der Waals radii, so $d = 0$ means the atoms are
+just touching. Each term is summed over every protein/ligand atom pair within
+8 angstroms. Hydrophobic only sums over carbon-carbon pairs, and hbond only
+sums over donor-acceptor pairs.}
+\label{tab:terms}
+\end{table}
+
+\section{Methods}
+
+\subsection{Implementation}
+
+Vina's five interaction terms were implemented from their published
+definitions~\cite{vina}. Evaluating the scoring function on the Astex Diverse
+Set~\cite{astex}'s 85 protein/ligand complexes required significant
+preprocessing, including atom typing according to X-Score's method~\cite{xscore}. All code is available in the linked GitHub repository.
+
+% ==== DRAFT, TO BE REWRITTEN ====
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{fig_method_trees.png}
+\caption{How a crystal/decoy comparison becomes a training example. Each pose
+gives five interaction term values; their difference forms the input vector,
+and the tree is asked which of the two poses is better.}
+\label{fig:method}
+\end{figure*}
+% ==== END DRAFT ====
+
+\subsection{Validation}
+
+The full Vina docking program, including both sampling and scoring, was run on
+each complex. A dataset was constructed of \textit{decoy} poses for each ligand. These incorrect poses should receive scores worse than those for the crystal pose. There are many ways to construct such a decoy set, and this choice would greatly affect any fitted model. Here, I chose to use intermediate candidate poses that were encountered as Vina executed search, in order to model the decisions that best represent the docking process. The same decoys were scored by this work's
+re-implementation of Vina to validate that the
+two behave the same way.
+% ==== DRAFT, TO BE REWRITTEN ====
+Sampling was not reimplemented from scratch, so collecting these
+intermediate poses required modifying the original Vina code to save them;
+that patch is included in the repository as well.
+% ==== END DRAFT ====
+
+
+\subsection{Phase one: individual term analysis}
+
+Across the decoy set, each term's \textit{decisive set} was identified. A pose belongs to a term's decisive set if disabling that term would change the
+decision. This yields poses where the term provided the deciding physical
+information, which allows us to isolate and examine its direct impact. Correct decisions and failure modes were both analyzed. 
+
+\subsection{Phase two: joint analysis}
+
+
+The terms were then analyzed as a group to try and understand the physical
+reasoning hidden in the weighted sum of terms. For example, if the proposed
+pose has significant overlap between the protein and ligand, it is unphysical
+and should not be scored well, no matter its attractive terms. In this case,
+the repulsive term would override all others. This suggests that there could be a
+hierarchical structure that explains ranking decisions, suggesting a decision
+tree approach. Decision trees were used to probe for underlying structure
+(Figure~\ref{fig:method}). Rather than compute a score, the tree is designed
+to take in a pair of poses and rank which is better. The inputs to the tree
+are the five pairwise differences of the interaction terms, and the output is
+the proposed ranking. By building decision trees instead of scoring functions,
+we hope to gain an understanding of the decision hierarchy. Trees were fit at
+depths one through six on the true ranks. The same trees were also refit on
+the Vina function's own verdicts.
+
+
+\section{Results}
+\subsection{The decoy set}
+
+The Astex Diverse Set contains 85 complexes. One, 1YV3, was excluded because of a vanadate ion in its ligand that Vina could not handle.  Across remaining complexes, the search produced 13,488,720 candidate
+poses, a median of 160,860 per complex, which were filtered both to remove duplicates (within 0.5 angstroms RMSD) as well as any pose within 2 angstroms of the
+crystal pose, since this is the standard threshold for a correct
+docking result~\cite{vina,astex}. After discarding, the decoy set is constructed from 60 decoys per complex. Two complexes were unable to supply 60 distinct decoys in the run and were dropped (1SQN and 1M2Z). The final set has 82 complexes with a total of 4,920 comparisons.
+% ==== DRAFT, TO BE REWRITTEN ====
+Figure~\ref{fig:decoy_set} shows one such set.
+% ==== END DRAFT ====
+
+
+% ==== DRAFT, TO BE REWRITTEN ====
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\columnwidth]{fig_decoy_set.png}
+\caption{A decoy set, for 1GKC. (a) The fold, in pink, with the crystal pose
+of the ligand in blue. (b) The same view with the fold dropped back to grey,
+the crystal pose kept, and three decoys added in orange. The decoys are
+conformations Vina's own search evaluated.}
+\label{fig:decoy_set}
+\end{figure}
+% ==== END DRAFT ====
+
+One important consideration is that the Astex crystal poses are experimentally resolved, and so they may score worse than the poses directly optimized by Vina's search. This does not affect a behavioral analysis.
+
+\subsection{Validation and baseline performance}
+
+This implementation and Vina reach the same conclusion in 98.35\% of comparisons. They select the same best pose in 77 of 82 complexes. In order to evaluate how this paper's implementation and Vina rank each complex's decoy set as a whole, Spearman correlation was computed. A median value of 0.9985 across complexes along with the other scoring comparisons indicates that the reimplementation is well-representative of the Vina scoring function for behavioral analysis. 
+
+% ==== DRAFT, TO BE REWRITTEN ====
+The published weights set the baseline that the rest of the analysis is
+measured against. They rank the crystal pose ahead of the decoy in 93.94\% of
+comparisons, averaged over complexes, and rank it ahead of all 60 of its
+decoys in 42 of the 82 complexes, a rank-1 accuracy of 51.22\%. The gap
+between the two is the shape of the problem: the function is usually right
+about any given pair and wins outright on about half the complexes, because
+one mistake anywhere in a set of 60 costs the complex.
+% ==== END DRAFT ====
+
+% ==== DRAFT, TO BE REWRITTEN ====
+
+\subsection{Phase one: individual term analysis}
+
+While the weights tell us how much a term contributes to calculated scores,
+they do not directly indicate the scale of impact that each term has in
+search. This analysis hopes to determine the impact of each interaction term
+by analyzing the cases in which its contributions are relevant. We measure how
+often an interaction term is the decisive factor in a comparison; that is, if
+this interaction were turned off, would our ranking change.
+
+Two terms can be decisive at once, so in most of the 4,920 comparisons no
+single term is responsible. In 29.1\% exactly one term is, and only that group
+attributes a decision to a single term. Table~\ref{tab:decisive} therefore
+reports both how often a term is decisive and how often it decides alone. The
+latter provides an opportunity for interpreting the individual term
+contributions.
+
+\begin{table}[!htbp]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+term & weight & decisive & decides alone & alone, correct \\
+\midrule
+\texttt{gauss1}      & $-0.0356$  & 9.1\%  & 2.3\%  & 99.1\% \\
+\texttt{gauss2}      & $-0.00516$ & 3.8\%  & 0.4\%  & 90.9\% \\
+\texttt{repulsion}   & $+0.8402$  & 12.0\% & 10.6\% & 59.5\% \\
+\texttt{hydrophobic} & $-0.0351$  & 2.5\%  & 0.2\%  & 90.9\% \\
+\texttt{hbond}       & $-0.5874$  & 22.5\% & 15.6\% & 99.7\% \\
+\bottomrule
+\end{tabular}
+\caption{For each term: its published weight, the share of the 4,920
+comparisons in which it is decisive, the share in which it is the \textit{only}
+decisive term, and how often the verdict is correct in those.}
+\label{tab:decisive}
+\end{table}
+
+\subsubsection{Three terms do not decide alone}
+
+Gauss1, gauss2 and hydrophobic decide alone in under 3\% of comparisons
+between them. That is not to say these terms do not matter when approximating
+free energies, but simply that on this decoy set, which is representative of
+the docking process, their effects are less noticeable. Because these decoys
+are intermediates from Vina's search rather than random placements, most of
+them already occupy the site reasonably. In these good cases, it is rare for
+these terms to be uniquely relevant.
+
+\subsubsection{hbond: the main decider}
+
+Hbond, which rewards pairs of heavy atoms that might form hydrogen-bonds if in
+proximity, is the largest solo-discriminator on this decoy set. It decides the
+verdict alone in 15.6\% of comparisons, which is more than any other term.
+Furthermore, it is correct 99.7\% of the time.
+% ==== DRAFT, TO BE REWRITTEN ====
+This is unsurprising given that hbond favors the crystal pose in 89.9\% of
+all comparisons, the highest of the five terms. It is also the most selective:
+it fires only on typed donor--acceptor pairs inside a narrow distance window,
+contributing 14,747 contacts across the decoy set against hydrophobic's
+246,441. A difference in hbond between two poses therefore reflects a specific
+contact made or missed rather than small differences accumulated over many
+atom pairs.
+% ==== END DRAFT ====
+
+Although rare, we can still characterize the few cases when it decides
+incorrectly. There are only 24 failures across 7 complexes, and they correlate
+directly with how much the crystal pose relies on hydrogen bonding: a median
+hbond value of 5.44 where the term decides correctly, against 0.89 where it
+does not. Some real crystal structures simply do not bind through hydrogen
+bonds. 1G9V is one, and is responsible for 9 of the 24 failures, since other
+configurations in its pocket are free to pick up bonds the crystal pose does
+not make. Figure~\ref{fig:hbond_failure} shows one such decoy, 9.87~\AA{} away
+by RMSD, making five donor--acceptor contacts against the crystal pose's one
+and winning the comparison on that term alone. This is not a failure of the
+term itself, but of the terms around it to counteract its effect.
+
+% ==== DRAFT, TO BE REWRITTEN ====
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig_hbond_failure.png}
+\caption{1G9V. (a) The crystal pose forms a single hydrogen bond, while (b) a
+decoy is able to find five elsewhere in the pocket. Only protein residues
+within 3.7~\AA{} of either pose are shown.}
+\label{fig:hbond_failure}
+\end{figure}
+% ==== END DRAFT ====
+
+\subsubsection{repulsion: the unreliable veto}
+
+The repulsion term is unique, in that it is the only term with a positive
+weight. It is physically the most intuitive term, penalizing atoms that occupy
+the same space. As a result, it has significant decisive power, with the
+ability to veto structures that overlap. Table~\ref{tab:decisive} demonstrates
+this; it is decisive in 12\% of comparisons, and it is solely decisive in
+10.6\% of comparisons. But we see here that the term is very unreliable. Where
+it decides alone, it is correct only 59.5\% of the time.
+
+This seems to be an artifact of the decoy set. The decoy is, by construction, a
+pose where repulsion has been accounted for. Its significant weight means that
+for most of search it is crucial to penalize repulsion heavily. But at the end,
+by nature of using an experimentally determined set, and the scoring function
+only being an approximation of true physics, it is reasonable for the local
+minima to beat an unrelaxed experimental structure. The median decoy carries an
+intermolecular repulsion of 1.97 against 3.44 for the median crystal pose. On
+this data, the true experimental structure is more forgiving of overlap than
+the scoring function predicts.
+
+This is an important reemphasis of the effects of test set choice. It is
+crucial to qualify interpretability claims in the set's context. Here, we see
+that repulsion can be a misleading term in cases where every pose under
+comparison has already been optimized against it, leaving the unrelaxed
+reference as the only structure still carrying real overlap.
+
+\subsection{Phase two: joint analysis}
+
+Phase one of the analysis showed that no individual term was responsible for
+decisions in 70.9\% of scoring comparisons. The individual term analysis
+cannot explain those cases. Phase two hopes to further clarify how the
+function reasons across multiple terms in its linear fit. Decision tree inputs
+and outputs follow Figure~\ref{fig:method}.
+
+\subsubsection{Depth two tree matches five term function}
+
+A tree trained at depth two, which has seven parameters, akin to the five
+parameter published function, reaches a pairwise accuracy of 0.9415 and ranks
+the top pose correctly 54.88\% of the time. Vina, in comparison, has a
+pairwise accuracy of 0.9394 with 0.5122 rank-1 accuracy.
+
+The depth two tree is visualized in Figure~\ref{fig:tree2}. Its two splits use
+the most decisive terms from the individual analysis, hbond and repulsion.
+This should be expected, since this training set found the other three terms
+to be less discriminating.
+
+The hierarchy is hbond, then repulsion. The threshold is $-0.022$ for hbond,
+effectively zero, indicating that the first question simply asks which pose in
+the comparison has more hydrogen bonds. The second layer thresholds the
+difference in repulsion with appropriate sign. 95.6\% of comparisons land in
+the leaves where repulsion is not considered, indicating this data set's
+continued reliance on hbond for the most trustworthy answers.
+
+% ==== DRAFT, TO BE REWRITTEN ====
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.88\columnwidth]{fig_tree_depth2.png}
+\caption{The depth-two tree, fit on whether the crystal pose really does rank
+first. Each node asks about one term difference, decoy minus crystal.
+Percentages give the share of comparisons reaching each leaf.}
+\label{fig:tree2}
+\end{figure}
+% ==== END DRAFT ====
+
+\subsubsection{Caveat: the tree is not the published function}
+
+In 10.3\% of comparisons, this decision tree disagrees with Vina. It does not
+match all of its failure modes, revealing that while the models have similar
+accuracy, they are not necessarily using similar logic. To probe Vina's logic,
+we try and train a decision tree directly on its responses. However, even a
+depth-six tree yields only 91.9\% fidelity at 61 parameters. This comparison
+gap is not fulfilled with a simple decision tree, indicating that Vina cannot
+be represented with a single logical hierarchy. Still, the decision trees
+provide valuable insight into the relevant questions pose prediction needs
+during docking.
+
+Further analysis should dive deeper into trying to fit Vina's predictions
+directly. One approach may be to train deeper models, like boosted decision
+trees, that trade off interpretability for a more complex term relationship
+that better models the data.
+
+
+
+
+\section{AI Use}
+
+The code repository was generated using the assistance of LLM coding agents.
+Methodology was determined by the author, and prose was handwritten.
+
+
+{\small
+\begin{thebibliography}{9}
+\setlength{\itemsep}{1pt}
+\setlength{\parskip}{0pt}
+
+\bibitem{vina}
+Trott O, Olson AJ.
+AutoDock Vina: improving the speed and accuracy of docking with a new scoring
+function, efficient optimization, and multithreading.
+\emph{J Comput Chem} 2010;31(2):455--461.
+
+\bibitem{glide}
+Friesner RA, Banks JL, Murphy RB, et al.
+Glide: a new approach for rapid, accurate docking and scoring. 1. Method and
+assessment of docking accuracy.
+\emph{J Med Chem} 2004;47(7):1739--1749.
+
+\bibitem{meng}
+Meng XY, Zhang HX, Mezei M, Cui M.
+Molecular docking: a powerful approach for structure-based drug discovery.
+\emph{Curr Comput Aided Drug Des} 2011;7(2):146--157.
+
+\bibitem{xscore}
+Wang R, Lai L, Wang S.
+Further development and validation of empirical scoring functions for
+structure-based binding affinity prediction.
+\emph{J Comput Aided Mol Des} 2002;16(1):11--26.
+
+\bibitem{astex}
+Hartshorn MJ, Verdonk ML, Chessari G, et al.
+Diverse, high-quality test set for the validation of protein-ligand docking
+performance.
+\emph{J Med Chem} 2007;50(4):726--741.
+\end{thebibliography}
+
+\vspace{0.5em}
+\noindent{\small\textbf{Software.} AutoDock Vina v1.2.7 (patched in this work
+to save intermediate search poses), Open Babel, scikit-learn, PyMOL.}
+}
+\end{document}
